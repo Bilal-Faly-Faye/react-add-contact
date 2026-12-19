@@ -1,95 +1,94 @@
-# Carnet — front React (version du groupe)
+# Carnet d'adresses — front React + API ASP.NET Core
 
-Interface React 19 + TypeScript + Vite du carnet d'adresses. Elle consomme l'API
-ASP.NET Core **CarnetAdresse** (solution `DITI2026`), protégée par JWT : chaque utilisateur
-se connecte et ne voit que **ses** contacts.
+Application de carnet d'adresses : chaque utilisateur crée un compte, se connecte (JWT) et gère
+**ses propres** contacts. Le front et le back sont dans ce même dépôt.
 
-> Le `readme.txt` décrit les fonctionnalités d'origine (liste, recherche, fiche, ajout,
-> modification, suppression). Ce README décrit l'installation et ce qui a été ajouté le
-> 18/12/2026 : la **connexion** et l'ouverture dans **Visual Studio**.
+```
+.
+├── CarnetAdresse.slnx        Solution Visual Studio (à ouvrir)
+├── CarnetAdresse.slnLaunch   Profil « API + Front React » (lance les deux d'un coup)
+├── backend/                  API ASP.NET Core .NET 10 (architecture en oignon)
+│   ├── Domain/               Entités, exceptions, interfaces des dépôts
+│   ├── Application/          Règles métier, DTO, AutoMapper
+│   ├── Infrastructure/       EF Core + PostgreSQL, dépôts, migrations
+│   └── CarnetAdresse/        Contrôleurs, JWT, Identity, CORS  ← projet à lancer
+├── frontend/                 React 19 + TypeScript + Vite
+└── docs/                     Cours et présentation du projet (PDF)
+```
 
----
+## 1. Prérequis
 
-## 1. Lancer le projet avec Visual Studio 2026
+| Outil | Version |
+|---|---|
+| Visual Studio | **2026** avec la charge « Développement web et ASP.NET » (VS 2022 ne gère pas .NET 10) |
+| SDK .NET | 10 |
+| Node.js | 20 ou plus |
+| PostgreSQL | 16 ou plus, démarré sur le port 5432 |
+| dotnet-ef | `dotnet tool install -g dotnet-ef` |
 
-Prérequis : Visual Studio 2026 (charge de travail « Développement web et ASP.NET »),
-.NET 10, Node.js 20+, PostgreSQL démarré, base créée (voir le README de `DITI2026`).
+## 2. Première installation (une fois par machine)
 
-1. Ouvrir **`DITI2026\DITI2026\DITI2026.slnx`**. L'Explorateur de solutions montre :
-   - `Backend` : `Domain`, `Application`, `Infrastructure`, `CarnetAdresse` (l'API) ;
-   - `Frontend` : `react-add-contact` (ce dossier, via `react-add-contact.esproj`).
-   Au premier chargement, Visual Studio exécute `npm install` tout seul.
-2. Dans la barre d'outils, choisir le profil de démarrage **« API + Front React »**
-   (fichier `DITI2026.slnLaunch`), puis **F5**.
-   - l'API démarre sur `http://localhost:5164` ;
-   - le front démarre (`npm run dev`) sur `http://localhost:5173` et le navigateur s'ouvre.
-3. Créer un compte dans l'onglet « Créer un compte », puis utiliser le carnet.
+Toutes les commandes se lancent depuis la racine du dépôt.
 
-Si le profil n'apparaît pas : clic droit sur la solution → *Configurer les projets de
-démarrage* → *Plusieurs projets de démarrage* → `CarnetAdresse` et `react-add-contact` sur
-« Démarrer ».
-
-## 2. Lancer sans Visual Studio (terminal)
+**a. Mot de passe PostgreSQL.** Chacun met le sien dans les *user secrets* (hors du dépôt, jamais
+commité) :
 
 ```powershell
-dotnet run --project ..\DITI2026\DITI2026\CarnetAdresse --launch-profile http
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=CarnetAdresseDb;Username=postgres;Password=VOTRE_MOT_DE_PASSE" --project backend/CarnetAdresse
+```
+
+**b. Créer la base** (deux contextes : les contacts, puis les comptes Identity) :
+
+```powershell
+dotnet ef database update --project backend/Infrastructure --startup-project backend/CarnetAdresse --context AppDbContext
 ```
 
 ```powershell
-npm install; npm run dev
+dotnet ef database update --project backend/CarnetAdresse --startup-project backend/CarnetAdresse --context ApplicationDbContext
 ```
 
-## 3. Organisation du code
+**c. Dépendances du front** (Visual Studio le fait aussi tout seul au premier chargement) :
 
-```
-src/
-  main.tsx            Point d'entrée : <AuthProvider> enveloppe toute l'application
-  Root.tsx            Connecté → <App/> (le carnet) ; sinon → <LoginPage/>
-  LoginPage.tsx       Connexion / création de compte (règles du mot de passe affichées)
-  App.tsx             Le carnet : liste, recherche, fiche, modales, bouton « Se déconnecter »
-  ContactForm.tsx     Formulaire commun création / modification
-  api.ts              TOUS les appels HTTP : jeton, renouvellement, messages d'erreur
-  types.ts            Types Contact et ContactPayload
-  auth/
-    session.ts        Lecture / écriture de la session dans le localStorage
-    authContext.ts    Contexte React + hook useAuth()
-    AuthProvider.tsx  État « utilisateur connecté », login / register / logout
-react-add-contact.esproj   Projet Visual Studio (SDK JavaScript de Microsoft)
-.vscode/launch.json        Navigateur ouvert par Visual Studio au démarrage
-vite.config.ts             Port 5173 + proxy /api → http://localhost:5164
+```powershell
+npm --prefix frontend install
 ```
 
-## 4. Comment la connexion fonctionne côté front
+## 3. Lancer
 
-| Étape | Ce qui se passe |
-|---|---|
-| Connexion | `POST /api/authenticate/login` → l'API renvoie `accessToken` (15 min) et `refreshToken` (7 jours), stockés dans `localStorage` (`carnet.session`) |
-| Chaque requête | `api.ts` ajoute l'en-tête `Authorization: Bearer <accessToken>` |
-| Jeton expiré | l'API répond `401` → `api.ts` appelle `POST /api/authenticate/refresh-token`, enregistre les nouveaux jetons et **rejoue** la requête ; l'utilisateur ne voit rien |
-| Session finie | si le renouvellement échoue (7 jours passés, jeton révoqué ou falsifié) → retour à l'écran de connexion avec « Votre session a expiré » |
-| Déconnexion | `POST /api/authenticate/revoke` (le refresh token est effacé en base) puis la session locale est supprimée |
+### Avec Visual Studio 2026
 
-Plusieurs requêtes qui reçoivent `401` en même temps partagent **un seul** renouvellement
-(promesse `refreshing`), car un refresh token ne sert qu'une fois.
+1. Ouvrir **`CarnetAdresse.slnx`**.
+2. Dans la barre d'outils, choisir le profil **« API + Front React »**, puis **F5**.
+3. Le front s'ouvre sur http://localhost:5173 (l'API tourne sur http://localhost:5164).
+4. Créer un compte dans l'onglet « Créer un compte ».
 
-## 5. Modifications apportées à la version du groupe (18/12/2026)
+### Sans Visual Studio (deux terminaux)
 
-- Ajout de la connexion / inscription / déconnexion (fichiers `auth/`, `LoginPage.tsx`,
-  `Root.tsx`, en-tête de `App.tsx`, styles en fin d'`App.css`).
-- `api.ts` : jeton Bearer, renouvellement automatique, message clair si l'API est arrêtée.
-- `ContactForm.tsx` : longueurs maximales alignées sur l'API (nom 160, e-mail 80, téléphone 20).
-- `vite.config.ts` : port 5173 fixe (le navigateur ouvert par Visual Studio vise ce port).
-- Projet Visual Studio `react-add-contact.esproj` + `.vscode/launch.json`.
-- `.gitignore` : ignore `obj/`, `bin/`, `.vs/`, `*.user`, garde `.vscode/launch.json`.
+```powershell
+dotnet run --project backend/CarnetAdresse --launch-profile http
+```
 
-## 6. Tests réalisés
+```powershell
+npm --prefix frontend run dev
+```
 
-| Scénario | Résultat |
-|---|---|
-| `npm run build` (vérification TypeScript) et `npm run lint` | OK, aucun avertissement |
-| Solution compilée avec le MSBuild de Visual Studio 2026 | OK (0 erreur) |
-| Création de compte → connexion automatique | OK, carnet vide affiché |
-| Ajout d'un contact (e-mail mis en minuscules par l'API) | `201`, contact affiché |
-| Jeton d'accès expiré (durée réduite à 1 min pour le test) | `401` → `refresh-token 200` → requête rejouée `200`, deux jetons renouvelés |
-| Jeton falsifié | renouvellement refusé (`401`) → retour à la connexion avec message |
-| Déconnexion | `revoke 204`, refresh token effacé en base, `localStorage` vidé |
+Swagger (tester l'API seule) : http://localhost:5164/swagger
+
+## 4. En cas de problème
+
+| Symptôme | Cause probable | Solution |
+|---|---|---|
+| « Impossible de joindre l'API » | API arrêtée ou PostgreSQL arrêté | Lancer l'API, démarrer le service PostgreSQL |
+| `password authentication failed` | Mauvais mot de passe PostgreSQL | Refaire l'étape 2a |
+| `relation "Contacts" does not exist` | Base non créée | Refaire l'étape 2b |
+| Port 5173 déjà utilisé | Un autre `npm run dev` tourne | Fermer l'autre terminal |
+
+## 5. Documentation
+
+- [backend/README.md](backend/README.md) : architecture, sécurité JWT, règles métier, corrections.
+- [frontend/README.md](frontend/README.md) : organisation du code React, flux de connexion.
+- [docs/](docs/) : cours complet sur le projet (PDF).
+
+> Les valeurs de `backend/CarnetAdresse/appsettings.json` (mot de passe par défaut, clé JWT)
+> servent uniquement au développement local. En production, elles doivent être remplacées par
+> des secrets.
